@@ -1,0 +1,17 @@
+{
+  "fields": {
+    "Computer vision": ["computer-vision", "vision", "ocr", "scene-graph", "pose-estimation"],
+    "Audio and sound": ["audio", "sound-event-detection", "speech", "self-supervised-learning"],
+    "BCI and robotics": ["bci", "eeg", "robotics", "simulation", "drones"],
+    "LLM tooling": ["llm", "mlx", "agents", "evaluation"],
+    "Games and web": ["game", "godot", "web", "website"]
+  },
+  "repos": {
+    "HJNWorks/BunnyMeadow": "Games and web",
+    "wagnerp4/AirSim": "BCI and robotics",
+    "wagnerp4/chess-vision": "Computer vision",
+    "wagnerp4/assessment_vision": "Computer vision",
+    "wagnerp4/stack-eval": "LLM tooling",
+    "wagnerp4/skills": "LLM tooling"
+  }
+}
