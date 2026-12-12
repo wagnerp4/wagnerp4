@@ -59,16 +59,46 @@ const calendar = {
   busiest: Math.max(...days.map(d => d.n)), from: days[0].date, to: days[days.length - 1].date,
 };
 
-// Languages and fields, weighted by how many commits went into each repo this year.
+// Repos to read. A token that can list your repos (METRICS_TOKEN) includes private ones.
+// The default Actions token can't, so then fall back to the public repos GitHub reports.
+async function listRepos() {
+  const all = [];
+  for (let page = 1; page <= 10; page++) {
+    const res = await fetch(`https://api.github.com/user/repos?affiliation=owner,collaborator,organization_member&per_page=100&page=${page}`, { headers });
+    if (!res.ok) return null;
+    const list = await res.json();
+    all.push(...list.filter(r => new Date(r.pushed_at) >= new Date(cc.startedAt)).map(r => ({ name: r.full_name, topics: r.topics || [], private: r.private })));
+    if (list.length < 100) break;
+  }
+  return all;
+}
+const repos = (await listRepos())
+  || cc.commitContributionsByRepository.map(({ repository: r }) => ({ name: r.nameWithOwner, topics: r.repositoryTopics.nodes.map(t => t.topic.name), private: false }));
+
+// Per repo: your commits since the calendar start (for counts and hours), then its languages.
+// Languages and fields are weighted by how many of your commits went into each repo.
 const fieldsCfg = JSON.parse(fs.readFileSync(path.join(root, 'fields.json'), 'utf8'));
-const langs = {}, fields = {};
-for (const { contributions, repository: r } of cc.commitContributionsByRepository) {
-  const n = contributions.totalCount;
-  const sizes = r.languages.edges, sum = sizes.reduce((a, e) => a + e.size, 0);
-  sizes.forEach(e => { langs[e.node.name] = (langs[e.node.name] || 0) + (sum ? n * e.size / sum : 0); });
-  const topics = r.repositoryTopics.nodes.map(t => t.topic.name);
-  const field = fieldsCfg.repos?.[r.nameWithOwner]
-    || Object.entries(fieldsCfg.fields).find(([, ts]) => ts.some(t => topics.includes(t)))?.[0];
+const hourFmt = new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: TZ });
+const hours = Array(24).fill(0), langs = {}, fields = {};
+let reposUsed = 0, privateUsed = 0;
+for (const r of repos) {
+  let n = 0;
+  for (let page = 1; page <= 30; page++) {
+    const res = await fetch(`https://api.github.com/repos/${r.name}/commits?author=${USER}&since=${cc.startedAt}&per_page=100&page=${page}`, { headers });
+    if (!res.ok) break; // empty repos answer 409
+    const list = await res.json();
+    list.forEach(c => { hours[+hourFmt.format(new Date(c.commit.author.date))]++; });
+    n += list.length;
+    if (list.length < 100) break;
+  }
+  if (!n) continue;
+  reposUsed++; if (r.private) privateUsed++;
+  const lres = await fetch(`https://api.github.com/repos/${r.name}/languages`, { headers });
+  const sizes = lres.ok ? await lres.json() : {};
+  const sum = Object.values(sizes).reduce((a, b) => a + b, 0);
+  for (const [lang, size] of Object.entries(sizes)) langs[lang] = (langs[lang] || 0) + n * size / sum;
+  const field = fieldsCfg.repos?.[r.name]
+    || Object.entries(fieldsCfg.fields).find(([, ts]) => ts.some(t => r.topics.includes(t)))?.[0];
   if (field) fields[field] = (fields[field] || 0) + n;
 }
 const share = (o, k) => {
@@ -79,20 +109,6 @@ const share = (o, k) => {
   return [...rows.slice(0, k - 1), ['Other', other]].filter(r => r[1] > 0);
 };
 
-// Commit hours from the commits themselves, in your time zone.
-const hourFmt = new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: TZ });
-const hours = Array(24).fill(0);
-for (const { repository: r } of cc.commitContributionsByRepository) {
-  for (let page = 1; page <= 5; page++) {
-    const url = `https://api.github.com/repos/${r.nameWithOwner}/commits?author=${USER}&since=${cc.startedAt}&per_page=100&page=${page}`;
-    const res = await fetch(url, { headers });
-    if (!res.ok) break;
-    const list = await res.json();
-    list.forEach(c => { hours[+hourFmt.format(new Date(c.commit.author.date))]++; });
-    if (list.length < 100) break;
-  }
-}
-
 const out = path.join(root, 'assets');
 fs.mkdirSync(out, { recursive: true });
 for (const [mode, p] of Object.entries(PALETTES)) {
@@ -100,4 +116,5 @@ for (const [mode, p] of Object.entries(PALETTES)) {
   fs.writeFileSync(path.join(out, `rhythm-${mode}.svg`), rhythmSVG(hours, p, TZ));
   fs.writeFileSync(path.join(out, `fields-${mode}.svg`), fieldsSVG(share(fields, 5), share(langs, 5), p));
 }
-console.log(`cards written: ${calendar.total} contributions, ${hours.reduce((a, b) => a + b, 0)} commits timed, ${Object.keys(fields).length} fields`);
+// Totals only: Actions logs on a public repo are public, so never print private repo names.
+console.log(`cards written: ${calendar.total} contributions, ${hours.reduce((a, b) => a + b, 0)} commits in ${reposUsed} repos (${privateUsed} private), ${Object.keys(fields).length} fields`);
