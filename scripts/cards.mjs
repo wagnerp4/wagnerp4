@@ -44,9 +44,9 @@ export function isoSVG(cal, p) {
     + g + text(pad, Ht - 12, month(cal.from), 10, p.mut) + text(W - pad, Ht - 12, month(cal.to), 10, p.mut, 'text-anchor="end"'));
 }
 
-// Commits by hour of day as radial bars around the vortex eye.
-export function rhythmSVG(hours, p, tz) {
-  const W = 300, H = 300, cx = 150, cy = 158, r0 = 44, L = 78, hm = Math.max(1, ...hours);
+// Commits by hour of day as radial bars around the vortex eye. Draws into a 300×300 panel.
+function rhythmBody(hours, p, tz) {
+  const W = 300, cx = 150, cy = 158, r0 = 44, L = 78, hm = Math.max(1, ...hours);
   const pos = (h, r) => { const a = h / 24 * Math.PI * 2 - Math.PI / 2; return [(cx + r * Math.cos(a)).toFixed(1), (cy + r * Math.sin(a)).toFixed(1)]; };
   let g = '';
   hours.forEach((v, h) => {
@@ -57,15 +57,14 @@ export function rhythmSVG(hours, p, tz) {
   });
   const peak = hours.indexOf(Math.max(...hours));
   const city = tz.split('/').pop().replace(/_/g, ' ');
-  return frame(W, H, p, 'Commits by hour of day',
-    text(16, 26, 'Rhythm', 13, p.fg, 'font-weight="600"')
+  return (text(16, 26, 'Rhythm', 13, p.fg, 'font-weight="600"')
     + text(W - 16, 26, `commits by hour (${city}) · peak ${String(peak).padStart(2, '0')}:00`, 10, p.mut, 'text-anchor="end"')
     + g + `<circle cx="${cx}" cy="${cy}" r="9" fill="none" stroke="${p.ice}" stroke-width="4"/>`);
 }
 
-// Share of commits per field (from repo topics) and per language.
-export function fieldsSVG(fields, langs, p) {
-  const W = 300, H = 300;
+// Share of commits per field (from repo topics) and per language. Draws into a 300×300 panel.
+function fieldsBody(fields, langs, p) {
+  const W = 300;
   const langTop = 236, step = Math.min(40, (langTop - 54 - 24) / Math.max(1, fields.length));
   let g = '', y = 54;
   const top = Math.max(1, ...fields.map(f => f[1]));
@@ -89,6 +88,14 @@ export function fieldsSVG(fields, langs, p) {
     g += `<circle cx="${x + 4}" cy="${y - 4}" r="4" fill="${colors[i]}"/>` + text(x + 12, y, label, 10, p.mut);
     x += w;
   });
-  return frame(W, H, p, 'Fields and languages',
-    text(16, 26, 'Fields', 13, p.fg, 'font-weight="600"') + text(W - 16, 26, 'share of commits, last year', 10, p.mut, 'text-anchor="end"') + g);
+  return (text(16, 26, 'Fields', 13, p.fg, 'font-weight="600"') + text(W - 16, 26, 'share of commits, last year', 10, p.mut, 'text-anchor="end"') + g);
+}
+
+// Rhythm and Fields in one card: side by side for desktop, stacked for phones.
+export function insightsSVG(hours, fields, langs, p, tz, layout) {
+  const wide = layout === 'wide';
+  const [W, H] = wide ? [620, 300] : [300, 620];
+  const divider = wide ? `<line x1="310" y1="16" x2="310" y2="284" stroke="${p.bd}"/>` : `<line x1="16" y1="310" x2="284" y2="310" stroke="${p.bd}"/>`;
+  return frame(W, H, p, 'Commits by hour of day, fields and languages',
+    rhythmBody(hours, p, tz) + divider + `<g transform="translate(${wide ? 320 : 0},${wide ? 0 : 320})">${fieldsBody(fields, langs, p)}</g>`);
 }

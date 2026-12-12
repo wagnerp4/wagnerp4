@@ -13,18 +13,18 @@
   <a href="https://github.com/neuroTUM">neuroTUM</a>
 </p> -->
 
+<p>
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="assets/commits-light.svg">
   <img src="assets/commits-dark.svg" width="100%" alt="Contributions in the last year, in 3D">
 </picture>
+</p>
 
 <p>
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="assets/rhythm-light.svg">
-    <img src="assets/rhythm-dark.svg" width="380" alt="Commits by hour of day">
-  </picture>
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="assets/fields-light.svg">
-    <img src="assets/fields-dark.svg" width="380" alt="Fields and languages">
-  </picture>
+<picture>
+  <source media="(max-width: 767px) and (prefers-color-scheme: light)" srcset="assets/insights-stacked-light.svg">
+  <source media="(max-width: 767px)" srcset="assets/insights-stacked-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/insights-wide-light.svg">
+  <img src="assets/insights-wide-dark.svg" width="100%" alt="Commits by hour of day, fields and languages">
+</picture>
 </p>

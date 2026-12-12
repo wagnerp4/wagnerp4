@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isoSVG, rhythmSVG, fieldsSVG, PALETTES } from './cards.mjs';
+import { isoSVG, insightsSVG, PALETTES } from './cards.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const USER = process.env.GH_USER || 'wagnerp4';
@@ -16,7 +16,8 @@ const headers = { Authorization: `Bearer ${TOKEN}`, 'User-Agent': 'profile-cards
 async function gql(query, variables) {
   const r = await fetch('https://api.github.com/graphql', { method: 'POST', headers, body: JSON.stringify({ query, variables }) });
   const j = await r.json();
-  if (j.errors) throw new Error(JSON.stringify(j.errors));
+  // GitHub's message never contains the token, so it is safe to show in the Actions log.
+  if (!r.ok || j.errors || !j.data) throw new Error(`GitHub API ${r.status}: ${j.message || JSON.stringify(j.errors)}`);
   return j.data;
 }
 
@@ -65,7 +66,13 @@ async function listRepos() {
   const all = [];
   for (let page = 1; page <= 10; page++) {
     const res = await fetch(`https://api.github.com/user/repos?affiliation=owner,collaborator,organization_member&per_page=100&page=${page}`, { headers });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      // Only the token's type (from its prefix) is logged, never the token.
+      const kind = TOKEN.startsWith('github_pat_') ? 'fine-grained token' : TOKEN.startsWith('ghp_') ? 'classic token'
+        : TOKEN.startsWith('ghs_') ? 'default Actions token (METRICS_TOKEN not used)' : 'unknown token type';
+      console.log(`Can't list your repos (HTTP ${res.status}, ${kind}): counting public repos only.`);
+      return null;
+    }
     const list = await res.json();
     all.push(...list.filter(r => new Date(r.pushed_at) >= new Date(cc.startedAt)).map(r => ({ name: r.full_name, topics: r.topics || [], private: r.private })));
     if (list.length < 100) break;
@@ -113,8 +120,8 @@ const out = path.join(root, 'assets');
 fs.mkdirSync(out, { recursive: true });
 for (const [mode, p] of Object.entries(PALETTES)) {
   fs.writeFileSync(path.join(out, `commits-${mode}.svg`), isoSVG(calendar, p));
-  fs.writeFileSync(path.join(out, `rhythm-${mode}.svg`), rhythmSVG(hours, p, TZ));
-  fs.writeFileSync(path.join(out, `fields-${mode}.svg`), fieldsSVG(share(fields, 5), share(langs, 5), p));
+  for (const layout of ['wide', 'stacked'])
+    fs.writeFileSync(path.join(out, `insights-${layout}-${mode}.svg`), insightsSVG(hours, share(fields, 5), share(langs, 5), p, TZ, layout));
 }
 // Totals only: Actions logs on a public repo are public, so never print private repo names.
 console.log(`cards written: ${calendar.total} contributions, ${hours.reduce((a, b) => a + b, 0)} commits in ${reposUsed} repos (${privateUsed} private), ${Object.keys(fields).length} fields`);
