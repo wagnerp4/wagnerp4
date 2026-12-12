@@ -5,13 +5,13 @@
   </picture>
 </p> -->
 
-<h3 align="center"></h3>
-<p align="center">Vision, audio and brain–computer interfaces at TUM.</p>
-<p align="center">
+<!-- <h3 align="center"></h3> -->
+<!-- <p align="center">Vision, audio and brain–computer interfaces at TUM.</p> -->
+<!-- <p align="center">
   <a href="https://wagnerp4.com">wagnerp4.com</a> ·
   <a href="https://github.com/HJNWorks">HJNWorks</a> ·
   <a href="https://github.com/neuroTUM">neuroTUM</a>
-</p>
+</p> -->
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="assets/commits-light.svg">
