@@ -17,30 +17,31 @@ ${body}
 const month = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 // Contribution calendar as isometric columns. Weeks run right, weekdays run down-left.
+// The image is fitted to the columns actually drawn, so short years leave no empty band.
 export function isoSVG(cal, p) {
-  const wv = [11.2, 2.4], dv = [-5.2, 5.6], H = 62, pad = 18, k = 0.84, n = cal.weeks.length;
-  const x0 = pad + 7 * -dv[0] + 4, y0 = 50 + H + 8;
-  const W = Math.round(x0 + n * wv[0] + pad), Ht = Math.round(y0 + n * wv[1] + 7 * dv[1] + 26);
+  const wv = [11.2, 2.4], dv = [-5.2, 5.6], H = 62, pad = 18, head = 56, foot = 30, k = 0.84;
   const cells = [];
   cal.weeks.forEach((col, w) => col.forEach((d, wd) => d && cells.push([w, wd, d])));
   cells.sort((a, b) => (a[0] + a[1]) - (b[0] + b[1]) || a[1] - b[1]);
-  const pt = q => `${q[0].toFixed(1)},${q[1].toFixed(1)}`;
-  let g = '';
+  const polys = [];
   for (const [w, wd, d] of cells) {
     const c = p.lv[d.level], h = d.n ? 3 + Math.sqrt(d.n / cal.busiest) * H : 1.5;
-    const bx = x0 + w * wv[0] + wd * dv[0] + (1 - k) / 2 * (wv[0] + dv[0]);
-    const by = y0 + w * wv[1] + wd * dv[1] + (1 - k) / 2 * (wv[1] + dv[1]);
+    const bx = w * wv[0] + wd * dv[0] + (1 - k) / 2 * (wv[0] + dv[0]);
+    const by = w * wv[1] + wd * dv[1] + (1 - k) / 2 * (wv[1] + dv[1]);
     const A = [bx, by], B = [bx + wv[0] * k, by + wv[1] * k], C = [B[0] + dv[0] * k, B[1] + dv[1] * k], D = [bx + dv[0] * k, by + dv[1] * k];
     const up = q => [q[0], q[1] - h];
-    g += `<polygon points="${[up(D), up(C), C, D].map(pt).join(' ')}" fill="${shade(c, 0.6)}"/>`
-      + `<polygon points="${[up(B), up(C), C, B].map(pt).join(' ')}" fill="${shade(c, 0.78)}"/>`
-      + `<polygon points="${[A, B, C, D].map(up).map(pt).join(' ')}" fill="${c}"/>`;
+    polys.push([[up(D), up(C), C, D], shade(c, 0.6)], [[up(B), up(C), C, B], shade(c, 0.78)], [[A, B, C, D].map(up), c]);
   }
+  const xs = polys.flatMap(([q]) => q.map(v => v[0])), ys = polys.flatMap(([q]) => q.map(v => v[1]));
+  const minX = Math.min(...xs), minY = Math.min(...ys);
+  const W = Math.round(Math.max(...xs) - minX + pad * 2), Ht = Math.round(Math.max(...ys) - minY + head + foot);
+  const pt = q => `${(q[0] - minX + pad).toFixed(1)},${(q[1] - minY + head).toFixed(1)}`;
+  const g = polys.map(([q, fill]) => `<polygon points="${q.map(pt).join(' ')}" fill="${fill}"/>`).join('');
   const stat = (x, v, l) => text(x, 27, v, 17, p.fg, 'text-anchor="end" font-weight="600"') + text(x, 41, l, 10, p.mut, 'text-anchor="end"');
   return frame(W, Ht, p, 'Contributions in the last year, in 3D',
     text(pad, 27, cal.total.toLocaleString('en'), 17, p.fg, 'font-weight="600"') + text(pad, 41, 'contributions in the last year', 10, p.mut)
     + stat(W - pad, `${cal.longest} d`, 'longest streak') + stat(W - pad - 100, `${cal.current} d`, 'current streak') + stat(W - pad - 200, cal.busiest, 'busiest day')
-    + g + text(pad, Ht - 14, month(cal.from), 10, p.mut) + text(W - pad, Ht - 14, month(cal.to), 10, p.mut, 'text-anchor="end"'));
+    + g + text(pad, Ht - 12, month(cal.from), 10, p.mut) + text(W - pad, Ht - 12, month(cal.to), 10, p.mut, 'text-anchor="end"'));
 }
 
 // Commits by hour of day as radial bars around the vortex eye.
@@ -65,6 +66,7 @@ export function rhythmSVG(hours, p, tz) {
 // Share of commits per field (from repo topics) and per language.
 export function fieldsSVG(fields, langs, p) {
   const W = 300, H = 300;
+  const langTop = 236, step = Math.min(40, (langTop - 54 - 24) / Math.max(1, fields.length));
   let g = '', y = 54;
   const top = Math.max(1, ...fields.map(f => f[1]));
   if (!fields.length) g += text(16, y, 'Add topics to your repos (see fields.json)', 11, p.mut);
@@ -72,9 +74,9 @@ export function fieldsSVG(fields, langs, p) {
     g += text(16, y, name, 11, p.fg) + text(W - 16, y, `${v}%`, 11, p.mut, 'text-anchor="end"')
       + `<rect x="16" y="${y + 6}" width="${W - 32}" height="6" rx="3" fill="${p.track}"/>`
       + `<rect x="16" y="${y + 6}" width="${((W - 32) * v / top).toFixed(1)}" height="6" rx="3" fill="${p.lv[4 - Math.min(3, i)]}"/>`;
-    y += 34;
+    y += step;
   });
-  y = Math.max(y, 54 + 34 * 5) + 6;
+  y = langTop;
   const colors = [p.lv[4], p.lv[3], p.lv[2], p.mut, p.lv[1]];
   g += text(16, y, 'Languages', 13, p.fg, 'font-weight="600"');
   y += 12;

@@ -21,10 +21,10 @@
 <p>
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="assets/rhythm-light.svg">
-    <img src="assets/rhythm-dark.svg" width="49%" alt="Commits by hour of day">
+    <img src="assets/rhythm-dark.svg" width="380" alt="Commits by hour of day">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="assets/fields-light.svg">
-    <img src="assets/fields-dark.svg" width="49%" alt="Fields and languages">
+    <img src="assets/fields-dark.svg" width="380" alt="Fields and languages">
   </picture>
 </p>
