@@ -1,0 +1,4 @@
+[
+  { "project": "Sophon", "benchmark": "Terminal-Bench 2.0", "metric": "pass rate", "score": null, "status": "pending", "date": null },
+  { "project": "m3sgg", "benchmark": "Action Genome scene graph generation", "metric": "recall@K", "score": null, "status": "pending", "date": null }
+]

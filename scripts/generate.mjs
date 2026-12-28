@@ -1,9 +1,9 @@
-// Draws the profile cards (3D commit graph, rhythm, fields) as SVGs from the GitHub API.
+// Draws the profile card (weekly commits per field, languages, results) as SVGs from the GitHub API.
 // Run: GITHUB_TOKEN=... node scripts/generate.mjs   (Node 20+, no dependencies)
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isoSVG, insightsSVG, PALETTES } from './cards.mjs';
+import { insightsSVG, PALETTES } from './cards.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const USER = process.env.GH_USER || 'wagnerp4';
@@ -25,10 +25,7 @@ const { user } = await gql(`query($login: String!) {
   user(login: $login) {
     contributionsCollection {
       startedAt
-      contributionCalendar {
-        totalContributions
-        weeks { contributionDays { date weekday contributionCount contributionLevel } }
-      }
+      contributionCalendar { weeks { contributionDays { date } } }
       commitContributionsByRepository(maxRepositories: 100) {
         contributions { totalCount }
         repository {
@@ -42,23 +39,7 @@ const { user } = await gql(`query($login: String!) {
 }`, { login: USER });
 
 const cc = user.contributionsCollection;
-const LEVEL = { NONE: 0, FIRST_QUARTILE: 1, SECOND_QUARTILE: 2, THIRD_QUARTILE: 3, FOURTH_QUARTILE: 4 };
-const weeks = cc.contributionCalendar.weeks.map(w => {
-  const col = Array(7).fill(null);
-  w.contributionDays.forEach(d => { col[d.weekday] = { n: d.contributionCount, level: LEVEL[d.contributionLevel], date: d.date }; });
-  return col;
-});
-const days = weeks.flat().filter(Boolean);
-let longest = 0, run = 0;
-days.forEach(d => { run = d.n ? run + 1 : 0; longest = Math.max(longest, run); });
-// Today may still be empty, so the current streak may end yesterday.
-let current = 0, i = days.length - 1;
-if (i >= 0 && !days[i].n) i--;
-for (; i >= 0 && days[i].n; i--) current++;
-const calendar = {
-  weeks, total: cc.contributionCalendar.totalContributions, longest, current,
-  busiest: Math.max(...days.map(d => d.n)), from: days[0].date, to: days[days.length - 1].date,
-};
+const weekStarts = cc.contributionCalendar.weeks.map(w => w.contributionDays[0].date);
 
 // Repos to read. A token that can list your repos (METRICS_TOKEN) includes private ones.
 // The default Actions token can't, so then fall back to the public repos GitHub reports.
@@ -82,31 +63,41 @@ async function listRepos() {
 const repos = (await listRepos())
   || cc.commitContributionsByRepository.map(({ repository: r }) => ({ name: r.nameWithOwner, topics: r.repositoryTopics.nodes.map(t => t.topic.name), private: false }));
 
-// Per repo: your commits since the calendar start (for counts and hours), then its languages.
+// Per repo: your commits since the calendar start (for counts and weeks), then its languages.
 // Languages and fields are weighted by how many of your commits went into each repo.
 const fieldsCfg = JSON.parse(fs.readFileSync(path.join(root, 'fields.json'), 'utf8'));
-const hourFmt = new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: TZ });
-const hours = Array(24).fill(0), langs = {}, fields = {};
-let reposUsed = 0, privateUsed = 0;
+const dayFmt = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: TZ });
+const firstDay = Date.parse(weekStarts[0]);
+// Week column of a commit, or -1 if it was authored outside the calendar (e.g. rebased old work).
+const weekOf = date => {
+  const w = Math.floor((Date.parse(dayFmt.format(new Date(date))) - firstDay) / (7 * 864e5));
+  return w >= 0 && w < weekStarts.length ? w : -1;
+};
+const results = JSON.parse(fs.readFileSync(path.join(root, 'results.json'), 'utf8'));
+const langs = {}, fields = {};
+let commits = 0, reposUsed = 0, privateUsed = 0;
 for (const r of repos) {
   let n = 0;
+  const dates = [];
   for (let page = 1; page <= 30; page++) {
     const res = await fetch(`https://api.github.com/repos/${r.name}/commits?author=${USER}&since=${cc.startedAt}&per_page=100&page=${page}`, { headers });
     if (!res.ok) break; // empty repos answer 409
     const list = await res.json();
-    list.forEach(c => { hours[+hourFmt.format(new Date(c.commit.author.date))]++; });
+    dates.push(...list.map(c => c.commit.author.date));
     n += list.length;
     if (list.length < 100) break;
   }
   if (!n) continue;
-  reposUsed++; if (r.private) privateUsed++;
+  commits += n; reposUsed++; if (r.private) privateUsed++;
   const lres = await fetch(`https://api.github.com/repos/${r.name}/languages`, { headers });
   const sizes = lres.ok ? await lres.json() : {};
   const sum = Object.values(sizes).reduce((a, b) => a + b, 0);
   for (const [lang, size] of Object.entries(sizes)) langs[lang] = (langs[lang] || 0) + n * size / sum;
   const field = fieldsCfg.repos?.[r.name]
     || Object.entries(fieldsCfg.fields).find(([, ts]) => ts.some(t => r.topics.includes(t)))?.[0];
-  if (field) fields[field] = (fields[field] || 0) + n;
+  if (!field) continue;
+  const weekly = fields[field] ||= Array(weekStarts.length).fill(0);
+  dates.map(weekOf).filter(w => w >= 0).forEach(w => { weekly[w]++; });
 }
 const share = (o, k) => {
   const tot = Object.values(o).reduce((a, b) => a + b, 0) || 1;
@@ -116,12 +107,18 @@ const share = (o, k) => {
   return [...rows.slice(0, k - 1), ['Other', other]].filter(r => r[1] > 0);
 };
 
+const totals = Object.entries(fields).map(([name, weeks]) => [name, weeks, weeks.reduce((a, b) => a + b, 0)]);
+const fieldTotal = totals.reduce((a, t) => a + t[2], 0) || 1;
+// Fields that round to 0% get no row.
+const rows = totals.sort((a, b) => b[2] - a[2])
+  .map(([name, weeks, n]) => ({ name, weeks, share: Math.round(n / fieldTotal * 100) }))
+  .filter(r => r.share > 0);
+
 const out = path.join(root, 'assets');
 fs.mkdirSync(out, { recursive: true });
 for (const [mode, p] of Object.entries(PALETTES)) {
-  fs.writeFileSync(path.join(out, `commits-${mode}.svg`), isoSVG(calendar, p));
   for (const layout of ['wide', 'stacked'])
-    fs.writeFileSync(path.join(out, `insights-${layout}-${mode}.svg`), insightsSVG(hours, share(fields, 5), share(langs, 5), p, TZ, layout));
+    fs.writeFileSync(path.join(out, `insights-${layout}-${mode}.svg`), insightsSVG(weekStarts, rows, share(langs, 5), results, p, layout));
 }
 // Totals only: Actions logs on a public repo are public, so never print private repo names.
-console.log(`cards written: ${calendar.total} contributions, ${hours.reduce((a, b) => a + b, 0)} commits in ${reposUsed} repos (${privateUsed} private), ${Object.keys(fields).length} fields`);
+console.log(`cards written: ${commits} commits in ${reposUsed} repos (${privateUsed} private), ${rows.length} fields`);
