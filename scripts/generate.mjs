@@ -1,9 +1,9 @@
-// Draws the profile card (weekly commits per field, languages, results) as SVGs from the GitHub API.
+// Draws the profile card (3D commit graph; weekly commits per field, languages, results) as SVGs from the GitHub API.
 // Run: GITHUB_TOKEN=... node scripts/generate.mjs   (Node 20+, no dependencies)
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { insightsSVG, PALETTES } from './cards.mjs';
+import { isoSVG, insightsSVG, PALETTES } from './cards.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const USER = process.env.GH_USER || 'wagnerp4';
@@ -25,7 +25,10 @@ const { user } = await gql(`query($login: String!) {
   user(login: $login) {
     contributionsCollection {
       startedAt
-      contributionCalendar { weeks { contributionDays { date } } }
+      contributionCalendar {
+        totalContributions
+        weeks { contributionDays { date weekday contributionCount contributionLevel } }
+      }
       commitContributionsByRepository(maxRepositories: 100) {
         contributions { totalCount }
         repository {
@@ -39,6 +42,18 @@ const { user } = await gql(`query($login: String!) {
 }`, { login: USER });
 
 const cc = user.contributionsCollection;
+const LEVEL = { NONE: 0, FIRST_QUARTILE: 1, SECOND_QUARTILE: 2, THIRD_QUARTILE: 3, FOURTH_QUARTILE: 4 };
+const weeks = cc.contributionCalendar.weeks.map(w => {
+  const col = Array(7).fill(null);
+  w.contributionDays.forEach(d => { col[d.weekday] = { n: d.contributionCount, level: LEVEL[d.contributionLevel], date: d.date }; });
+  return col;
+});
+const days = weeks.flat().filter(Boolean);
+const calendar = {
+  weeks, total: cc.contributionCalendar.totalContributions,
+  busiest: Math.max(...days.map(d => d.n)), from: days[0].date, to: days[days.length - 1].date,
+};
+
 const weekStarts = cc.contributionCalendar.weeks.map(w => w.contributionDays[0].date);
 
 // Repos to read. A token that can list your repos (METRICS_TOKEN) includes private ones.
@@ -117,8 +132,9 @@ const rows = totals.sort((a, b) => b[2] - a[2])
 const out = path.join(root, 'assets');
 fs.mkdirSync(out, { recursive: true });
 for (const [mode, p] of Object.entries(PALETTES)) {
+  fs.writeFileSync(path.join(out, `commits-${mode}.svg`), isoSVG(calendar, p));
   for (const layout of ['wide', 'stacked'])
     fs.writeFileSync(path.join(out, `insights-${layout}-${mode}.svg`), insightsSVG(weekStarts, rows, share(langs, 5), results, p, layout));
 }
 // Totals only: Actions logs on a public repo are public, so never print private repo names.
-console.log(`cards written: ${commits} commits in ${reposUsed} repos (${privateUsed} private), ${rows.length} fields`);
+console.log(`cards written: ${calendar.total} contributions, ${commits} commits in ${reposUsed} repos (${privateUsed} private), ${rows.length} fields`);

@@ -7,12 +7,41 @@ export const PALETTES = {
 
 const FONT = `font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif"`;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const shade = (hex, f) => { const n = parseInt(hex.slice(1), 16); return `rgb(${[n >> 16, n >> 8 & 255, n & 255].map(v => Math.round(v * f))})`; };
 const text = (x, y, s, size, fill, extra = '') => `<text x="${x}" y="${y}" font-size="${size}" fill="${fill}" ${FONT} ${extra}>${esc(s)}</text>`;
 const frame = (W, H, p, label, body) => `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">
 <rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="8" fill="${p.card}" stroke="${p.bd}"/>
 ${body}
 </svg>
 `;
+const month = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+// Contribution calendar as isometric columns. Weeks run right, weekdays run down-left.
+// The image is fitted to the columns actually drawn, so short years leave no empty band.
+export function isoSVG(cal, p) {
+  const wv = [11.2, 2.4], dv = [-5.2, 5.6], H = 62, pad = 18, head = 56, foot = 30, k = 0.84;
+  const cells = [];
+  cal.weeks.forEach((col, w) => col.forEach((d, wd) => d && cells.push([w, wd, d])));
+  cells.sort((a, b) => (a[0] + a[1]) - (b[0] + b[1]) || a[1] - b[1]);
+  const polys = [];
+  for (const [w, wd, d] of cells) {
+    const c = p.lv[d.level], h = d.n ? 3 + Math.sqrt(d.n / cal.busiest) * H : 1.5;
+    const bx = w * wv[0] + wd * dv[0] + (1 - k) / 2 * (wv[0] + dv[0]);
+    const by = w * wv[1] + wd * dv[1] + (1 - k) / 2 * (wv[1] + dv[1]);
+    const A = [bx, by], B = [bx + wv[0] * k, by + wv[1] * k], C = [B[0] + dv[0] * k, B[1] + dv[1] * k], D = [bx + dv[0] * k, by + dv[1] * k];
+    const up = q => [q[0], q[1] - h];
+    polys.push([[up(D), up(C), C, D], shade(c, 0.6)], [[up(B), up(C), C, B], shade(c, 0.78)], [[A, B, C, D].map(up), c]);
+  }
+  const xs = polys.flatMap(([q]) => q.map(v => v[0])), ys = polys.flatMap(([q]) => q.map(v => v[1]));
+  const minX = Math.min(...xs), minY = Math.min(...ys);
+  const W = Math.round(Math.max(...xs) - minX + pad * 2), Ht = Math.round(Math.max(...ys) - minY + head + foot);
+  const pt = q => `${(q[0] - minX + pad).toFixed(1)},${(q[1] - minY + head).toFixed(1)}`;
+  const g = polys.map(([q, fill]) => `<polygon points="${q.map(pt).join(' ')}" fill="${fill}"/>`).join('');
+  return frame(W, Ht, p, 'Contributions in the last year, in 3D',
+    text(pad, 27, cal.total.toLocaleString('en'), 17, p.fg, 'font-weight="600"') + text(pad, 41, 'contributions in the last year', 10, p.mut)
+    + g + text(pad, Ht - 12, month(cal.from), 10, p.mut) + text(W - pad, Ht - 12, month(cal.to), 10, p.mut, 'text-anchor="end"'));
+}
+
 const monthName = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' });
 
 // One row per field: name, yearly share, and a bar per week. All rows share one scale.
@@ -22,7 +51,7 @@ function fieldRows(rows, weekStarts, p, W, wide) {
   const barH = wide ? 34 : 30, rowH = wide ? 46 : 56, top = 40;
   const max = Math.max(1, ...rows.flatMap(r => r.weeks));
   let g = text(16, 26, 'Fields', 13, p.fg, 'font-weight="600"')
-    + text(W - 16, 26, `commits per week, last year · max ${max}`, 10, p.mut, 'text-anchor="end"');
+    + text(W - 16, 26, `${wide ? 'commits per week, last year' : 'commits/week'} · square-root scale · max ${max}`, 10, p.mut, 'text-anchor="end"');
   if (!rows.length) return { body: g + text(16, top + 16, 'Add topics to your repos (see fields.json)', 11, p.mut), height: top + 24 };
   rows.forEach((r, i) => {
     const y = top + i * rowH, base = y + (wide ? barH : rowH - 6);
@@ -32,7 +61,7 @@ function fieldRows(rows, weekStarts, p, W, wide) {
     r.weeks.forEach((n, w) => {
       if (!n) return;
       // A week with commits stays visible even next to a much busier one.
-      const h = Math.max(2, n / max * barH);
+      const h = Math.max(2, Math.sqrt(n / max) * barH);
       g += `<rect x="${(x0 + w * step).toFixed(1)}" y="${(base - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" fill="${p.lv[3]}"/>`;
     });
   });
